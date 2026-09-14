@@ -1,180 +1,179 @@
-# Sources de données — Probatio
+# Data sources
 
-Toutes les sources utilisées sont gratuites. Aucune n'est jamais appelée en
-direct par le moteur de backtest : un pipeline d'ingestion (voir
-`packages/data-pipeline/`) alimente l'entrepôt Parquet local, qui est la seule
-source lue au moment du backtest.
+Every source here is free. None of them get called directly by the backtest
+engine, though — an ingestion pipeline (see `packages/data-pipeline/`) fills
+the local Parquet warehouse, and that's the only thing the backtest engine
+ever reads from.
 
-| Source | Usage | Clé requise | Limite | Statut |
+| Source | Used for | Key needed | Limit | Status |
 |---|---|---|---|---|
-| [yfinance](https://github.com/ranaroussi/yfinance) | Actions, indices, ETF, forex, commodities — daily profond, intraday limité | Non | Throttling non documenté officiellement, à gérer côté pipeline | Actif |
-| [Binance public data](https://data.binance.vision) | Crypto, historique complet depuis 2017, toutes granularités | Non | Aucune limite pratique | Actif |
-| [Alpha Vantage](https://www.alphavantage.co) | Backup / fondamentaux | Oui | 25 req/jour, 5/min | Actif |
-| [Twelve Data](https://twelvedata.com) | Backup actions/forex/crypto | Oui | 800 crédits/jour, 8/min | Actif |
-| [FRED](https://fred.stlouisfed.org) | Macro (taux, inflation, PIB) | Oui | Généreuse | Actif |
-| [Stooq.com](https://stooq.com) | Vérification croisée daily — **inactif** | Non | Bloque désormais les clients non-navigateur (challenge anti-bot Cloudflare) | Optionnel, désactivé par défaut |
-| [SEC EDGAR](https://www.sec.gov/edgar) | Fondamentaux US | Non | Aucune, mais User-Agent identifiable exigé | Actif |
+| [yfinance](https://github.com/ranaroussi/yfinance) | Stocks, indices, ETFs, forex, commodities — deep daily history, limited intraday | No | Throttling isn't officially documented, the pipeline just has to handle it | Active |
+| [Binance public data](https://data.binance.vision) | Crypto, full history since 2017, all granularities | No | No practical limit | Active |
+| [Alpha Vantage](https://www.alphavantage.co) | Backup / fundamentals | Yes | 25 req/day, 5/min | Active |
+| [Twelve Data](https://twelvedata.com) | Backup for stocks/forex/crypto | Yes | 800 credits/day, 8/min | Active |
+| [FRED](https://fred.stlouisfed.org) | Macro (rates, inflation, GDP) | Yes | Generous | Active |
+| [Stooq.com](https://stooq.com) | Daily cross-check — **inactive** | No | Now blocks non-browser clients (Cloudflare anti-bot challenge) | Optional, disabled by default |
+| [SEC EDGAR](https://www.sec.gov/edgar) | US fundamentals | No | None, but requires an identifiable User-Agent | Active |
 
-## Disclaimers utilisateur (à afficher dans l'app)
+## Disclaimers to show in the app
 
-- **Biais de survivance** : les listes d'actions (S&P 500, CAC 40) reflètent la
-  composition actuelle des indices ; les tickers radiés ou retirés ne sont pas
-  disponibles via les sources gratuites utilisées ici. Les backtests sur longue
-  période peuvent donc surestimer la performance réelle historique.
-- **Profondeur intraday limitée** : hors crypto (Binance), l'historique
-  intraday disponible via les sources gratuites est réduit (quelques semaines
-  à quelques mois selon la source). Les backtests intraday longue période ne
-  sont fiables que sur crypto.
-- **Usage personnel/recherche uniquement** : les données Yahoo/yfinance sont
-  utilisées dans le respect de leurs conditions d'usage ; aucune redistribution
-  commerciale des données brutes n'est faite dans ce dépôt.
+- **Survivorship bias** — the stock lists (S&P 500, CAC 40) reflect current
+  index composition. Delisted or removed tickers aren't available through
+  the free sources used here, so long-period backtests can end up
+  overstating actual historical performance.
+- **Limited intraday depth** — outside of crypto (Binance), the intraday
+  history you can get from free sources is short, anywhere from a few weeks
+  to a few months depending on the source. Long-period intraday backtests
+  are really only reliable on crypto.
+- **Personal/research use only** — Yahoo/yfinance data is used within their
+  terms of service. No commercial redistribution of the raw data happens
+  anywhere in this repo.
 
-## Univers embarqué
+## Built-in universe
 
-Listes statiques dans `packages/data-pipeline/universe.py` :
+Static lists in `packages/data-pipeline/universe.py`:
 
-- **S&P 500** : 503 lignes (2 classes d'actions pour Alphabet, Fox
-  Corporation, News Corp). Composition figée à titre indicatif — à recouper
-  périodiquement (rebalancements trimestriels S&P Dow Jones Indices).
-- **CAC 40** : 40 valeurs, tickers Euronext Paris (`.PA`).
-- **Indices** : S&P 500 (`^GSPC`), Nasdaq Composite (`^IXIC`), CAC 40 (`^FCHI`).
-- **Forex** : 6 paires majeures (`EURUSD=X`, etc.).
-- **Commodities** : Or, Pétrole WTI, Argent (tickers futures `=F`).
-- **Crypto** : 28 paires USDT Binance.
+- **S&P 500** — 503 rows (2 share classes each for Alphabet, Fox
+  Corporation, and News Corp). Composition is fixed as of when I put this
+  together, worth cross-checking periodically since S&P Dow Jones rebalances
+  quarterly.
+- **CAC 40** — 40 names, Euronext Paris tickers (`.PA`).
+- **Indices** — S&P 500 (`^GSPC`), Nasdaq Composite (`^IXIC`), CAC 40 (`^FCHI`).
+- **Forex** — 6 major pairs (`EURUSD=X`, etc.).
+- **Commodities** — Gold, WTI Crude, Silver (futures tickers, `=F`).
+- **Crypto** — 28 USDT pairs on Binance.
 
-## Pipeline d'ingestion daily
+## Daily ingestion pipeline
 
-`packages/data-pipeline/ingest_yfinance.py` télécharge l'historique daily
-complet disponible (`period="max"`) pour chaque symbole actions/indices/forex/
-commodities et écrit dans l'entrepôt Parquet via
-`packages/data-pipeline/parquet_writer.py`, qui partitionne par année et
-déduplique sur `timestamp` (dernière valeur `ingested_at` gagne, donc les
-ré-exécutions sont sûres — idempotentes).
+`packages/data-pipeline/ingest_yfinance.py` pulls the full available daily
+history (`period="max"`) for every stock/index/forex/commodity symbol and
+writes it to the Parquet warehouse through
+`packages/data-pipeline/parquet_writer.py`, which partitions by year and
+dedupes on `timestamp` (latest `ingested_at` wins, so re-running it is
+always safe).
 
-`packages/data-pipeline/verify_cross_check_stooq.py` comparait à l'origine le
-dernier close de l'entrepôt à celui de Stooq pour un échantillon de 5 actions
-US, avec une tolérance de 1 % (petits écarts possibles liés aux ajustements de
-dividendes/splits selon la source).
+`packages/data-pipeline/verify_cross_check_stooq.py` used to compare the
+warehouse's latest close against Stooq for a sample of 5 US stocks, with a
+1% tolerance to account for small dividend/split-adjustment differences
+between sources.
 
-**Mise à jour** : Stooq bloque désormais les clients HTTP
-non-navigateur via un challenge anti-bot Cloudflare (page "vérification du
-navigateur" au lieu du CSV attendu), indépendamment du User-Agent envoyé. Ce
-n'est plus une source fiable pour un pipeline automatisé. La vérification
-croisée daily utilise donc maintenant
-`packages/data-pipeline/verify_cross_check_twelvedata.py`, qui reprend
-exactement la même logique (même échantillon, même tolérance 1 %) mais
-interroge Twelve Data — déjà intégré comme source backup, donc aucune
-nouvelle dépendance. `verify_cross_check_stooq.py` et
-`test_connection_stooq.py` restent dans le repo pour référence mais Stooq est
-passé en source optionnelle (non-bloquante) dans
-`test_all_connections.py`.
+**Update**: Stooq now blocks non-browser HTTP clients with a Cloudflare
+anti-bot challenge (you get a "verifying you are human" page instead of the
+CSV you asked for), no matter what User-Agent you send. It's just not a
+reliable source for an automated pipeline anymore. Daily cross-checking now
+runs through `packages/data-pipeline/verify_cross_check_twelvedata.py`
+instead — same logic, same sample, same 1% tolerance, just against Twelve
+Data, which was already wired up as a backup source so this didn't add a
+new dependency. `verify_cross_check_stooq.py` and `test_connection_stooq.py`
+are still in the repo for reference, but Stooq itself is now optional
+(non-blocking) in `test_all_connections.py`.
 
-## Pipeline d'ingestion crypto
+## Crypto ingestion pipeline
 
-`packages/data-pipeline/ingest_binance.py` télécharge l'historique complet
-disponible sur data.binance.vision pour chaque paire de `universe.CRYPTO_PAIRS`,
-et écrit dans l'entrepôt Parquet via `parquet_writer.py` (même mécanisme
-d'idempotence par déduplication sur `timestamp` que les autres pipelines).
+`packages/data-pipeline/ingest_binance.py` pulls the full available history
+from data.binance.vision for every pair in `universe.CRYPTO_PAIRS`, and
+writes to the Parquet warehouse through `parquet_writer.py` (same
+dedup-on-timestamp idempotency as the other pipelines).
 
-Points clés :
+A few things worth knowing:
 
-- **Archives mensuelles + quotidiennes**, pas d'appel à l'API REST classique
-  (`api.binance.com`) : data.binance.vision est un espace de fichiers
-  statiques (klines pré-calculées), sans limite de débit documentée. Le gros
-  de l'historique (2017 -> mois dernier complet) est récupéré via les
-  archives mensuelles (~1 fichier/mois/paire) ; le mois en cours est complété
-  via les archives quotidiennes.
-- Téléchargements **parallélisés** (10 workers) par paire — cohérent avec le
-  principe "aucune limite pratique" de cette source (contrairement à
-  Alpha Vantage/Twelve Data, qui restent strictement séquentiels et throttlés).
-- Un **404** sur un mois antérieur à la cotation d'une paire est normal (ex :
-  `TIAUSDT`, `SUIUSDT` n'existaient pas en 2018) et n'est pas traité comme un
-  échec ; seule l'absence totale de données pour une paire est reportée en
-  échec.
-- **Normalisation des timestamps** : les archives historiques encodent
-  `open_time` en millisecondes, mais Binance a basculé une partie des
-  archives récentes en microsecondes — le script détecte l'unité par ordre
-  de grandeur et normalise systématiquement en millisecondes avant écriture.
-- **Format CSV** : gère à la fois les archives sans en-tête (format
-  historique) et celles avec en-tête explicite (format plus récent).
-- Timeframe par défaut : `1d`, cohérent avec le reste de l'entrepôt. Le
-  script accepte `--interval` pour ingérer d'autres granularités
-  disponibles sur Binance (ex: `1h`) sans modification de code, en vue d'un
-  futur mode intraday.
+- **Monthly + daily archives**, not the regular REST API
+  (`api.binance.com`) — data.binance.vision is just a static file store of
+  pre-computed klines with no documented rate limit. Most of the history
+  (2017 through last full month) comes from the monthly archives, roughly
+  one file per pair per month. The current month gets filled in from the
+  daily archives.
+- Downloads are **parallelized** (10 workers) per pair, which fits with
+  "no practical limit" for this source — unlike Alpha Vantage/Twelve Data,
+  which stay strictly sequential and throttled.
+- A **404** on a month before a pair even existed is expected (e.g.
+  `TIAUSDT`, `SUIUSDT` weren't around in 2018) and isn't treated as a
+  failure. Only a pair with zero data at all gets flagged as failed.
+- **Timestamp normalization** — older archives encode `open_time` in
+  milliseconds, but Binance switched some of the newer archives to
+  microseconds. The script detects the unit by order of magnitude and
+  always normalizes to milliseconds before writing.
+- **CSV format** — handles both the old headerless archive format and the
+  newer one with an explicit header row.
+- Default timeframe is `1d`, matching the rest of the warehouse. The script
+  takes `--interval` if you want other granularities Binance offers (`1h`,
+  for instance) without touching any code — useful groundwork for intraday
+  down the line.
 
-## Pipeline d'ingestion macro
+## Macro ingestion pipeline
 
-`packages/data-pipeline/ingest_fred.py` télécharge l'historique complet de
-19 séries FRED (`universe.MACRO_SERIES`) couvrant taux directeurs/
-obligataires, inflation, PIB, emploi, masse monétaire, logement, sentiment
-consommateur et volatilité (VIX).
+`packages/data-pipeline/ingest_fred.py` pulls the full history for 19 FRED
+series (`universe.MACRO_SERIES`) covering policy/bond rates, inflation,
+GDP, employment, money supply, housing, consumer sentiment, and volatility
+(VIX).
 
-**Choix par défaut** : FRED renvoie des séries
-scalaires (une valeur par date), pas des chandeliers OHLCV. Plutôt que
-d'ajouter un schéma dédié, la valeur est dupliquée dans `open/high/low/close`
-et `volume=0`, ce qui permet de réutiliser tel quel l'entrepôt Parquet et
-`parquet_writer.write_ohlcv` — un point d'accès DuckDB unique pour toutes les
-séries temporelles du projet (marché ou macro), utile pour les corrélations
-futures. `asset_class="macro"`.
+**Design choice**: FRED returns scalar series (one value per date), not
+OHLCV candles. Rather than build a separate schema for that, the value just
+gets duplicated into `open/high/low/close` with `volume=0`, which lets it
+reuse the existing Parquet warehouse and `parquet_writer.write_ohlcv`
+as-is. That keeps one single DuckDB access point for every time series in
+the project, market or macro, which comes in handy for correlation work
+later. `asset_class="macro"`.
 
-Le `timeframe` de partitionnement n'est pas fixé à `1d` comme les autres
-pipelines : il est dérivé de la fréquence native de chaque série FRED
-(`frequency_short` de l'API — mensuelle pour CPIAUCSL, quotidienne pour
-DGS10, trimestrielle pour GDP...), via `FREQUENCY_MAP` dans le script.
+The partitioning `timeframe` isn't hardcoded to `1d` like the other
+pipelines — it's derived from each FRED series' native frequency
+(`frequency_short` from the API: monthly for CPIAUCSL, daily for DGS10,
+quarterly for GDP, etc.) via `FREQUENCY_MAP` in the script.
 
-## Pipeline d'ingestion fondamentaux
+## Fundamentals ingestion pipeline
 
-Deux sources complémentaires, toutes deux restreintes à l'univers **S&P 500
-uniquement** — le CAC 40 (Euronext Paris) est hors périmètre : SEC EDGAR ne
-couvre que les émetteurs déposant auprès du régulateur américain, et la
-couverture fondamentaux gratuite d'Alpha Vantage sur les valeurs Euronext
-n'est pas fiable.
+Two sources here, both limited to the **S&P 500 only** — CAC 40 (Euronext
+Paris) is out of scope, since SEC EDGAR only covers issuers filing with the
+US regulator, and Alpha Vantage's free fundamentals coverage on Euronext
+names just isn't reliable.
 
-- **`ingest_secedgar.py`** : récupère des métriques US-GAAP brutes (chiffre
-  d'affaires, résultat net, actifs/passifs, capitaux propres, BPA, actions en
-  circulation) via l'endpoint `companyconcept`, avec repli sur des tags XBRL
-  alternatifs quand le tag principal n'est pas rapporté (ex : bascule de
-  nommage du chiffre d'affaires après l'adoption d'ASC 606). Illimité mais
-  User-Agent identifiable obligatoire (`SEC_EDGAR_USER_AGENT`) et débit
-  volontairement mesuré (~7 req/s) par prudence, la SEC surveillant
-  activement les abus contrairement à data.binance.vision.
-- **`ingest_alphavantage.py`** : complète avec les ratios de valorisation
-  dérivés du cours qu'un filing SEC brut ne calcule pas (PE, PEG, Beta,
-  marges...), via l'endpoint `OVERVIEW`. Limite stricte de 25 requêtes/jour,
-  5/min : une ingestion complète des 503 titres en une exécution est
-  impossible. Le script traite un lot borné (20 par défaut) et persiste sa
-  progression dans un curseur JSON (`data/raw/alphavantage_fundamentals_cursor.json`),
-  pour un cycle roulant sur plusieurs exécutions quotidiennes (~26 jours pour
-  couvrir tout le S&P 500, puis le cycle recommence — cohérent avec la
-  fréquence trimestrielle de publication des fondamentaux).
+- **`ingest_secedgar.py`** — pulls raw US-GAAP metrics (revenue, net income,
+  assets/liabilities, equity, EPS, shares outstanding) through the
+  `companyconcept` endpoint, falling back to alternate XBRL tags when the
+  primary one isn't reported (e.g. the revenue tag changed after companies
+  adopted ASC 606). No rate limit, but you need an identifiable User-Agent
+  (`SEC_EDGAR_USER_AGENT`) and the script deliberately keeps its pace down
+  (~7 req/s) to be safe, since the SEC actively watches for abuse, unlike
+  data.binance.vision.
+- **`ingest_alphavantage.py`** — fills in the price-derived valuation ratios
+  a raw SEC filing doesn't give you (PE, PEG, Beta, margins...) via the
+  `OVERVIEW` endpoint. Strict limit of 25 requests/day, 5/min, so covering
+  all 503 tickers in one run just isn't possible. The script processes a
+  capped batch (20 by default) and keeps track of where it left off in a
+  JSON cursor file (`data/raw/alphavantage_fundamentals_cursor.json`), so
+  it can roll through the whole S&P 500 over multiple daily runs (about 26
+  days per full cycle), then start over — which lines up fine with how
+  often fundamentals actually get published anyway (quarterly).
 
-**Choix par défaut** : le schéma SQLite de base ne prévoit pas de table
-pour ces données. Une table `fundamentals` a été ajoutée (`packages/data-pipeline/fundamentals_db.py`, schéma également
-exécuté par `init_db.py`) plutôt que de les stocker dans l'entrepôt Parquet :
-les métriques sont hétérogènes selon la source et rapportées à fréquence
-irrégulière, ce qui correspond mal au partitionnement `{symbol}/{timeframe}/{year}`
-pensé pour des séries OHLCV homogènes. Format long (une ligne par métrique),
-upsert idempotent par `(instrument_id, source, metric, period_end)`.
+**Design choice**: the base SQLite schema doesn't have a table for this
+kind of data, so a `fundamentals` table was added
+(`packages/data-pipeline/fundamentals_db.py`, also run by `init_db.py`)
+instead of stuffing it into the Parquet warehouse. The metrics are pretty
+inconsistent depending on the source and get reported at irregular
+intervals, which doesn't fit well with the `{symbol}/{timeframe}/{year}`
+partitioning built for uniform OHLCV series. It's a long format table (one
+row per metric), with idempotent upserts keyed on
+`(instrument_id, source, metric, period_end)`.
 
-## Scripts de test de connexion
+## Connection test scripts
 
-Chaque source dispose d'un script `test_connection_<source>.py` dans
-`packages/data-pipeline/`. Lancer tous les tests :
+Every source has a `test_connection_<source>.py` script in
+`packages/data-pipeline/`. Run all of them at once with:
 
 ```bash
 python packages/data-pipeline/test_all_connections.py
 ```
 
-## Bilan de santé de l'entrepôt
+## Warehouse health check
 
-Les tests de connexion vérifient seulement que les APIs répondent — pas que
-les données ingérées sont réellement présentes et saines. Avant de commencer
-à backtester dessus (le moteur lit exclusivement l'entrepôt), lancer :
+The connection tests only check that the APIs respond, not that the data
+you actually ingested is complete and sane. Before you start backtesting
+against it (remember, the engine only ever reads the warehouse), run:
 
 ```bash
 python packages/data-pipeline/check_warehouse_health.py
 ```
 
-Ce script compare l'entrepôt Parquet et `data/app.db` à l'univers attendu
-(`universe.py`) : couverture des symboles, plages de dates, valeurs OHLC
-manquantes. Voir le docstring du script pour l'interprétation des résultats.
+It compares the Parquet warehouse and `data/app.db` against the expected
+universe (`universe.py`): symbol coverage, date ranges, missing OHLC
+values. Check the script's docstring for how to read the output.
